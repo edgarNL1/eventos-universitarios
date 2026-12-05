@@ -1,10 +1,30 @@
 
 const express = require('express');
-const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
-const db = require('../data/usuarios');
+const { createClient } = require('@supabase/supabase-js');
+const supabase = require('../config/supabase');
 
 const router = express.Router();
+
+// Cliente que consulta el perfil usando el token del usuario.
+// Esto permite respetar las políticas RLS.
+function crearClienteUsuario(token) {
+    return createClient(
+        process.env.SUPABASE_URL,
+        process.env.SUPABASE_PUBLISHABLE_KEY,
+        {
+            global: {
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            },
+            auth: {
+                persistSession: false,
+                autoRefreshToken: false,
+                detectSessionInUrl: false
+            }
+        }
+    );
+}
 
 // ==========================================
 // REGISTRO DE USUARIOS
@@ -22,7 +42,7 @@ router.post('/register', async (req, res) => {
             });
         }
 
-        // 2. Validar tipos de datos
+        // 2. Validar tipos
         if (
             typeof nombre !== 'string' ||
             typeof correo !== 'string' ||
@@ -33,7 +53,7 @@ router.post('/register', async (req, res) => {
             });
         }
 
-        // 3. Validar nombre y correo
+        // 3. Normalizar datos
         const nombreLimpio = nombre.trim();
         const correoNormalizado = correo.trim().toLowerCase();
 
@@ -56,56 +76,64 @@ router.post('/register', async (req, res) => {
             });
         }
 
-        // 5. Validar rol
-        // Por defecto, el usuario será estudiante.
-        // No se permite registrarse directamente como organizador.
+        // 5. Impedir registro público como organizador
         if (rol && rol !== 'estudiante') {
             return res.status(403).json({
                 mensaje: 'El rol organizador debe ser asignado por un administrador'
             });
         }
 
-        const rolUsuario = 'estudiante';
-
-        // 6. Comprobar si el correo ya existe
-        const usuarioExistente = db.usuarios.find(
-            usuario => usuario.correo === correoNormalizado
-        );
-
-        if (usuarioExistente) {
-            return res.status(409).json({
-                mensaje: 'El correo ya está registrado'
-            });
-        }
-
-        // 7. Cifrar contraseña con bcrypt
-        const passwordCifrada = await bcrypt.hash(password, 10);
-
-        // 8. Crear usuario
-        const nuevoUsuario = {
-            id: db.siguienteId++,
-            nombre: nombreLimpio,
-            correo: correoNormalizado,
-            password: passwordCifrada,
-            rol: rolUsuario
-        };
-
-        // 9. Guardar usuario
-        db.usuarios.push(nuevoUsuario);
-
-        // 10. Responder sin mostrar contraseña
-        return res.status(201).json({
-            mensaje: 'Usuario registrado correctamente',
-            usuario: {
-                id: nuevoUsuario.id,
-                nombre: nuevoUsuario.nombre,
-                correo: nuevoUsuario.correo,
-                rol: nuevoUsuario.rol
+        // 6. Registrar en Supabase Auth
+        const { data, error } = await supabase.auth.signUp({
+            email: correoNormalizado,
+            password: password,
+            options: {
+                data: {
+                    nombre: nombreLimpio
+                }
             }
         });
 
+        if (error) {
+            console.error('Error de Supabase en registro:', error.message);
+
+            if (
+                error.message.toLowerCase().includes('already registered') ||
+                error.message.toLowerCase().includes('already exists')
+            ) {
+                return res.status(409).json({
+                    mensaje: 'El correo ya está registrado'
+                });
+            }
+
+            return res.status(400).json({
+                mensaje: 'No se pudo registrar el usuario. Verifica los datos.'
+            });
+        }
+
+        if (!data.user) {
+            return res.status(400).json({
+                mensaje: 'No se pudo crear la cuenta'
+            });
+        }
+
+        // El trigger crea automáticamente el perfil como estudiante.
+        return res.status(201).json({
+            mensaje: data.session
+                ? 'Usuario registrado correctamente'
+                : 'Usuario registrado. Revisa tu correo para confirmar la cuenta.',
+            usuario: {
+                id: data.user.id,
+                nombre: nombreLimpio,
+                correo: data.user.email,
+                rol: 'estudiante'
+            },
+            requiereConfirmacion: !data.session,
+            token: data.session?.access_token || null
+        });
+
     } catch (error) {
-        console.error('Error en el registro:', error);
+        console.error('Error en el registro:', error.message);
 
         return res.status(500).json({
             mensaje: 'Error interno al registrar el usuario'
@@ -142,73 +170,62 @@ router.post('/login', async (req, res) => {
         // 2. Normalizar correo
         const correoNormalizado = correo.trim().toLowerCase();
 
-        // 3. Buscar usuario
-        const usuario = db.usuarios.find(
-            u => u.correo === correoNormalizado
-        );
+        // 3. Iniciar sesión con Supabase Auth
+        const { data, error } = await supabase.auth.signInWithPassword({
+            email: correoNormalizado,
+            password: password
+        });
 
-        if (!usuario) {
+        if (error || !data.session || !data.user) {
             return res.status(401).json({
                 mensaje: 'Correo o contraseña incorrectos'
             });
         }
 
-        // 4. Comparar contraseña con bcrypt
-        const passwordCorrecta = await bcrypt.compare(
-            password,
-            usuario.password
-        );
+        const token = data.session.access_token;
 
-        if (!passwordCorrecta) {
-            return res.status(401).json({
-                mensaje: 'Correo o contraseña incorrectos'
-            });
-        }
+        // 4. Consultar el perfil usando el token del usuario
+        const clienteUsuario = crearClienteUsuario(token);
 
-        // 5. Comprobar clave secreta JWT
-        if (!process.env.JWT_SECRET) {
+        const { data: perfil, error: errorPerfil } = await clienteUsuario
+            .from('profiles')
+            .select('id, nombre, correo, rol')
+            .eq('id', data.user.id)
+            .maybeSingle();
+
+        if (errorPerfil) {
+            console.error('Error al consultar perfil:', errorPerfil.message);
+
             return res.status(500).json({
-                mensaje: 'La clave JWT_SECRET no está configurada'
+                mensaje: 'No se pudo consultar el perfil del usuario'
             });
         }
 
-        // 6. Generar token JWT
-        const token = jwt.sign(
-            {
-                id: usuario.id,
-                correo: usuario.correo,
-                rol: usuario.rol
-            },
-            process.env.JWT_SECRET,
-            {
-                expiresIn: '2h'
-            }
-        );
+        if (!perfil) {
+            return res.status(403).json({
+                mensaje: 'La cuenta no tiene un perfil registrado'
+            });
+        }
 
-        // 7. Responder con token y datos del usuario
+        // 5. Responder con el token de Supabase y el perfil
         return res.status(200).json({
             mensaje: 'Inicio de sesión exitoso',
             token: token,
             usuario: {
-                id: usuario.id,
-                nombre: usuario.nombre,
-                correo: usuario.correo,
-                rol: usuario.rol
+                id: perfil.id,
+                nombre: perfil.nombre,
+                correo: perfil.correo,
+                rol: perfil.rol
             }
         });
 
     } catch (error) {
-        console.error('Error en el login:', error);
+        console.error('Error en el login:', error.message);
 
         return res.status(500).json({
             mensaje: 'Error interno al iniciar sesión'
         });
     }
 });
-
-
-// ==========================================
-// EXPORTAR RUTAS
-// ==========================================
 
 module.exports = router;

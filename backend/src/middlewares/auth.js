@@ -1,10 +1,14 @@
 
-const jwt = require('jsonwebtoken');
+const { createClient } = require('@supabase/supabase-js');
+const supabase = require('../config/supabase');
 
-// Middleware para verificar el token JWT
-function verificarToken(req, res, next) {
+// ==========================================
+// MIDDLEWARE: VERIFICAR TOKEN
+// ==========================================
+
+async function verificarToken(req, res, next) {
     try {
-        // Obtener el token del encabezado Authorization
+        // 1. Obtener el encabezado Authorization
         const authorization = req.headers.authorization;
 
         if (!authorization || !authorization.startsWith('Bearer ')) {
@@ -13,33 +17,91 @@ function verificarToken(req, res, next) {
             });
         }
 
-        // Extraer el token
-        const token = authorization.split(' ')[1];
+        // 2. Extraer el token
+        const token = authorization.substring(7).trim();
 
-        // Verificar que exista la clave secreta
-        if (!process.env.JWT_SECRET) {
-            return res.status(500).json({
-                mensaje: 'Error de configuración del servidor.'
+        if (!token) {
+            return res.status(401).json({
+                mensaje: 'Token no proporcionado.'
             });
         }
 
-        // Verificar y decodificar el token
-        const usuario = jwt.verify(token, process.env.JWT_SECRET);
+        // 3. Verificar el token con Supabase Auth
+        const { data: usuarioData, error: errorAuth } =
+            await supabase.auth.getUser(token);
 
-        // Guardar los datos del usuario en la solicitud
-        req.usuario = usuario;
+        if (errorAuth || !usuarioData.user) {
+            return res.status(401).json({
+                mensaje: 'Token inválido o expirado.'
+            });
+        }
 
-        // Continuar con la siguiente función
+        const usuarioAuth = usuarioData.user;
+
+        // 4. Crear cliente con el token del usuario
+        const clienteUsuario = createClient(
+            process.env.SUPABASE_URL,
+            process.env.SUPABASE_PUBLISHABLE_KEY,
+            {
+                global: {
+                    headers: {
+                        Authorization: `Bearer ${token}`
+                    }
+                },
+                auth: {
+                    persistSession: false,
+                    autoRefreshToken: false,
+                    detectSessionInUrl: false
+                }
+            }
+        );
+
+        // 5. Consultar el perfil y el rol en la base de datos
+        const { data: perfil, error: errorPerfil } = await clienteUsuario
+            .from('profiles')
+            .select('id, nombre, correo, rol')
+            .eq('id', usuarioAuth.id)
+            .maybeSingle();
+
+        if (errorPerfil) {
+            console.error('Error al consultar perfil:', errorPerfil.message);
+
+            return res.status(500).json({
+                mensaje: 'No se pudo verificar el perfil del usuario.'
+            });
+        }
+
+        if (!perfil) {
+            return res.status(403).json({
+                mensaje: 'El usuario no tiene un perfil registrado.'
+            });
+        }
+
+        // 6. Guardar el usuario autenticado en la solicitud
+        req.usuario = {
+            id: perfil.id,
+            nombre: perfil.nombre,
+            correo: perfil.correo,
+            rol: perfil.rol
+        };
+
+        // 7. Continuar
         next();
 
     } catch (error) {
-        return res.status(401).json({
-            mensaje: 'Token inválido o expirado.'
+        console.error('Error en verificarToken:', error.message);
+
+        return res.status(500).json({
+            mensaje: 'Error interno al verificar la autenticación.'
         });
     }
 }
 
-// Middleware para permitir únicamente organizadores
+
+// ==========================================
+// MIDDLEWARE: SOLO ORGANIZADOR
+// ==========================================
+
 function soloOrganizador(req, res, next) {
 
     if (!req.usuario) {
@@ -56,6 +118,11 @@ function soloOrganizador(req, res, next) {
 
     next();
 }
+
+
+// ==========================================
+// EXPORTAR MIDDLEWARES
+// ==========================================
 
 module.exports = {
     verificarToken,

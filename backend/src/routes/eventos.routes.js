@@ -1,16 +1,38 @@
-const express = require('express')
-const controlador = require('../controllers/eventos.controller')
 
-const router = express.Router()
+const express = require('express');
+const controlador = require('../controllers/eventos.controller');
 
-router.get('/', controlador.listar)
-router.get('/:id', controlador.obtener)
+const {
+    verificarToken,
+    soloOrganizador
+} = require('../middlewares/auth');
 
-// Cuando Oscar suba los middlewares a main, proteger estas rutas con
-// verificarToken y soloOrganizador, por ejemplo:
-// router.post('/', verificarToken, soloOrganizador, controlador.crear)
-router.post('/', controlador.crear)
-router.put('/:id', controlador.actualizar)
-router.delete('/:id', controlador.eliminar)
+const router = express.Router();
 
-module.exports = router
+// Rutas públicas: cualquier persona puede consultar eventos
+router.get('/', controlador.listar);
+router.get('/:id', controlador.obtener);
+
+// Rutas privadas: solamente organizadores
+router.post(
+    '/',
+    verificarToken,
+    soloOrganizador,
+    controlador.crear
+);
+
+router.put(
+    '/:id',
+    verificarToken,
+    soloOrganizador,
+    controlador.actualizar
+);
+
+router.delete(
+    '/:id',
+    verificarToken,
+    soloOrganizador,
+    controlador.eliminar
+);
+
+module.exports = router;

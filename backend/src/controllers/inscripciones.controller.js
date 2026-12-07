@@ -67,3 +67,75 @@ exports.inscribir = (req, res) => {
         inscripcion
     });
 };
+// Cancelar mi inscripción (libera el cupo)
+exports.cancelar = (req, res) => {
+    const eventoId = Number(req.params.id);
+    const usuarioId = String(req.usuario.id);
+
+    if (!Number.isInteger(eventoId) || eventoId <= 0) {
+        return res.status(400).json({ mensaje: 'El ID del evento no es válido' });
+    }
+
+    const indice = inscripcionesDB.inscripciones.findIndex(
+        i => i.eventoId === eventoId && String(i.usuarioId) === usuarioId
+    );
+
+    if (indice === -1) {
+        return res.status(404).json({ mensaje: 'No estás inscrito en este evento' });
+    }
+
+    inscripcionesDB.inscripciones.splice(indice, 1);
+
+    return res.json({ mensaje: 'Inscripción cancelada, el cupo fue liberado' });
+};
+
+// Listar inscritos de un evento (solo organizador)
+exports.listarInscritos = (req, res) => {
+    const eventoId = Number(req.params.id);
+
+    if (!Number.isInteger(eventoId) || eventoId <= 0) {
+        return res.status(400).json({ mensaje: 'El ID del evento no es válido' });
+    }
+
+    const evento = eventosDB.eventos.find(e => e.id === eventoId);
+    if (!evento) {
+        return res.status(404).json({ mensaje: 'Evento no encontrado' });
+    }
+
+    const inscritos = inscripcionesDB.inscripciones.filter(i => i.eventoId === eventoId);
+
+    return res.json({
+        evento: evento.titulo,
+        cupo: evento.cupo,
+        totalInscritos: inscritos.length,
+        cupoDisponible: evento.cupo - inscritos.length,
+        inscritos
+    });
+};
+
+// Marcar asistencia de un inscrito (solo organizador)
+exports.marcarAsistencia = (req, res) => {
+    const eventoId = Number(req.params.id);
+    const usuarioId = String(req.params.usuarioId);
+    const { asistio } = req.body;
+
+    if (!Number.isInteger(eventoId) || eventoId <= 0) {
+        return res.status(400).json({ mensaje: 'El ID del evento no es válido' });
+    }
+
+    if (typeof asistio !== 'boolean') {
+        return res.status(400).json({ mensaje: 'El campo "asistio" debe ser true o false' });
+    }
+
+    const inscripcion = inscripcionesDB.inscripciones.find(
+        i => i.eventoId === eventoId && String(i.usuarioId) === usuarioId
+    );
+
+    if (!inscripcion) {
+        return res.status(404).json({ mensaje: 'Inscripción no encontrada' });
+    }
+
+    inscripcion.asistio = asistio;
+
+    return res.json({ mensaje: 'Asistencia actualizada', inscripcion });
+};

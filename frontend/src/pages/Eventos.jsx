@@ -27,6 +27,8 @@ export default function Eventos() {
                 lista.map((ev) => ({
                     ...ev,
                     carrera: ev.carrera || 'General',
+                    fechaHora: ev.fechaHora || ev.fecha,
+                    cupoMaximo: ev.cupoMaximo ?? ev.cupo,
                     cuposDisponibles: cupos[ev.id] ?? ev.cupo,
                 }))
             );

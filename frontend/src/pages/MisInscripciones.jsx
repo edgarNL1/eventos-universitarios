@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import CupoBar from '../components/CupoBar';
 import Alert from '../components/Alert';
 import Spinner from '../components/Spinner';
-import { MOCK_EVENTOS } from '../data/mockEventos';
+import { apiFetch } from '../services/api';
 
 function formatFecha(fechaIso) {
   if (!fechaIso) return 'Fecha por confirmar';
@@ -13,6 +13,7 @@ function formatFecha(fechaIso) {
 }
 
 function esPasado(fechaIso) {
+  if (!fechaIso) return false;
   return new Date(fechaIso) < new Date();
 }
 
@@ -24,20 +25,52 @@ export default function MisInscripciones() {
 
   const cargar = useCallback(async () => {
     setLoading(true);
+    setMsg({ type: 'error', text: '' });
     try {
-      // TODO: Reemplazar con llamada real a GET /api/inscripciones/mias
-      await new Promise((res) => setTimeout(res, 300));
-      setItems([
-        {
-          id: 101,
-          eventoId: MOCK_EVENTOS[0].id,
-          estado: 'INSCRITO',
-          asistencia: false,
-          evento: MOCK_EVENTOS[0],
-        },
+      const [dataInsc, dataEventos, dataCupos] = await Promise.all([
+        apiFetch('/eventos/mis-inscripciones'),
+        apiFetch('/eventos').catch(() => []),
+        apiFetch('/eventos/cupos').catch(() => ({})),
       ]);
+
+      const rawLista = Array.isArray(dataInsc)
+        ? dataInsc
+        : dataInsc.inscripciones || dataInsc.data || [];
+      const listaEventos = Array.isArray(dataEventos)
+        ? dataEventos
+        : dataEventos.eventos || dataEventos.data || [];
+      const cuposMap = dataCupos.cupos || dataCupos || {};
+
+      const eventosById = new Map(listaEventos.map((ev) => [String(ev.id), ev]));
+
+      const normalizados = rawLista.map((item, idx) => {
+        const eventoId = item.eventoId ?? item.evento?.id ?? item.id;
+        const evBase = item.evento || eventosById.get(String(eventoId)) || {};
+        const cupoMaximo = Number(evBase.cupoMaximo ?? evBase.cupo ?? 0);
+        const cuposDisponibles = Number(
+          cuposMap[eventoId] ?? cuposMap[String(eventoId)] ?? evBase.cuposDisponibles ?? cupoMaximo
+        );
+
+        return {
+          id: item.id ?? `${eventoId}-${idx}`,
+          eventoId,
+          estado: String(item.estado || 'INSCRITO').toUpperCase(),
+          asistencia: Boolean(item.asistencia),
+          evento: {
+            ...evBase,
+            id: eventoId,
+            titulo: evBase.titulo || `Evento #${eventoId}`,
+            fechaHora: evBase.fechaHora || evBase.fecha || null,
+            lugar: evBase.lugar || evBase.ubicacion || 'Por confirmar',
+            cupoMaximo,
+            cuposDisponibles,
+          },
+        };
+      });
+
+      setItems(normalizados);
     } catch (err) {
-      setMsg({ type: 'error', text: 'No se pudieron cargar tus inscripciones. Intenta más tarde.' });
+      setMsg({ type: 'error', text: err.message || 'No se pudieron cargar tus inscripciones.' });
     } finally {
       setLoading(false);
     }
@@ -52,26 +85,33 @@ export default function MisInscripciones() {
     setBusyId(insc.id);
     setMsg({ type: 'error', text: '' });
     try {
-      // TODO: Reemplazar con DELETE /api/eventos/:eventoId/inscribir
-      await new Promise((res) => setTimeout(res, 300));
+      const res = await apiFetch(`/eventos/${insc.eventoId}/inscripcion`, {
+        method: 'DELETE',
+      });
 
       setItems((prev) =>
         prev.map((item) =>
           item.id === insc.id
             ? {
-              ...item,
-              estado: 'CANCELADO',
-              evento: {
-                ...item.evento,
-                cuposDisponibles: item.evento.cuposDisponibles + 1,
-              },
-            }
+                ...item,
+                estado: 'CANCELADO',
+                evento: {
+                  ...item.evento,
+                  cuposDisponibles: Math.min(
+                    Number(item.evento.cupoMaximo),
+                    Number(item.evento.cuposDisponibles) + 1
+                  ),
+                },
+              }
             : item
         )
       );
-      setMsg({ type: 'success', text: 'Inscripción cancelada, el cupo fue liberado.' });
+      setMsg({
+        type: 'success',
+        text: res.mensaje || 'Inscripción cancelada, el cupo fue liberado.',
+      });
     } catch (err) {
-      setMsg({ type: 'error', text: 'Error al cancelar la inscripción con el servidor.' });
+      setMsg({ type: 'error', text: err.message || 'Error al cancelar la inscripción con el servidor.' });
     } finally {
       setBusyId(null);
     }

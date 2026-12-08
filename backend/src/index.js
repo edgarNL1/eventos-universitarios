@@ -1,4 +1,3 @@
-
 require('dotenv').config();
 
 const express = require('express');
@@ -21,8 +20,9 @@ app.get('/api/salud', (req, res) => {
 
 // Rutas principales
 app.use('/api/auth', require('./routes/auth.routes'));
-app.use('/api/eventos', require('./routes/eventos.routes'));
+// Inscripciones primero, para que /cupos y /mis-inscripciones no los capture /:id
 app.use('/api/eventos', require('./routes/inscripciones.routes'));
+app.use('/api/eventos', require('./routes/eventos.routes'));
 
 // Ruta protegida: cualquier usuario autenticado
 app.get('/api/prueba/privada', verificarToken, (req, res) => {

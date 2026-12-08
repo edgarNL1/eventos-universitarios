@@ -1,7 +1,10 @@
-import { BrowserRouter, Routes, Route, Navigate, NavLink, Link, useParams } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, NavLink, Link } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import RutaProtegida from './components/RutaProtegida';
 import Login from './pages/Login';
+import Eventos from './pages/Eventos';
+import DetalleEvento from './pages/DetalleEvento';
+import MisInscripciones from './pages/MisInscripciones';
 
 const estilos = {
   app: {
@@ -71,13 +74,13 @@ const estilos = {
     padding: '0 20px',
   },
   card: {
-  backgroundColor: '#ffffff',
-  borderRadius: '12px',
-  padding: '28px',
-  boxShadow: '0 4px 16px rgba(15, 23, 42, 0.06)',
-  border: '1px solid #e2e8f0',
-  textAlign: 'left',
- },
+    backgroundColor: '#ffffff',
+    borderRadius: '12px',
+    padding: '28px',
+    boxShadow: '0 4px 16px rgba(15, 23, 42, 0.06)',
+    border: '1px solid #e2e8f0',
+    textAlign: 'left',
+  },
   title: {
     margin: '0 0 8px 0',
     fontSize: '1.5rem',
@@ -89,57 +92,7 @@ const estilos = {
     color: '#64748b',
     fontSize: '0.95rem',
   },
-  primaryLink: {
-    display: 'inline-block',
-    backgroundColor: '#2563eb',
-    color: '#ffffff',
-    textDecoration: 'none',
-    padding: '9px 16px',
-    borderRadius: '8px',
-    fontSize: '0.9rem',
-    fontWeight: 500,
-  },
 };
-
-function Eventos() {
-  return (
-    <div style={estilos.card}>
-      <h2 style={estilos.title}>Eventos Universitarios</h2>
-      <p style={estilos.subtitle}>
-        Explora las actividades académicas, charlas y talleres disponibles en el campus.
-      </p>
-      <Link to="/eventos/1" style={estilos.primaryLink}>
-        Ver detalle del evento #1
-      </Link>
-    </div>
-  );
-}
-
-function EventoDetalle() {
-  const { id } = useParams();
-  return (
-    <div style={estilos.card}>
-      <h2 style={estilos.title}>Detalle del Evento #{id}</h2>
-      <p style={estilos.subtitle}>
-        Información general, fecha, lugar y disponibilidad de cupos.
-      </p>
-      <Link to="/eventos" style={estilos.primaryLink}>
-        Volver al listado
-      </Link>
-    </div>
-  );
-}
-
-function MisInscripciones() {
-  return (
-    <div style={estilos.card}>
-      <h2 style={estilos.title}>Mis Inscripciones</h2>
-      <p style={estilos.subtitle}>
-        Consulta aquí los eventos universitarios en los que confirmaste tu asistencia.
-      </p>
-    </div>
-  );
-}
 
 function Admin() {
   return (
@@ -206,7 +159,7 @@ export default function App() {
                 path="/eventos/:id"
                 element={
                   <RutaProtegida>
-                    <EventoDetalle />
+                    <DetalleEvento />
                   </RutaProtegida>
                 }
               />

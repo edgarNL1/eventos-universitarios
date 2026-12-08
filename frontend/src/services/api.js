@@ -17,7 +17,7 @@ export async function apiFetch(endpoint, options = {}) {
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(data.message || data.error || 'Error en la petición');
+    throw new Error(data.mensaje || data.message || data.error || 'Error en la petición');
   }
 
   return data;

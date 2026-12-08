@@ -3,12 +3,12 @@ import { Link } from 'react-router-dom';
 import EventoCard from '../components/EventoCard';
 import Alert from '../components/Alert';
 import Spinner from '../components/Spinner';
-import { MOCK_EVENTOS } from '../data/mockEventos';
+import { apiFetch } from '../services/api';
 
 export default function Eventos() {
     const [eventos, setEventos] = useState([]);
-    const [inscritos, setInscritos] = useState(new Set([1]));
-    const [filtros, setFiltros] = useState({ q: '', carrera: '' });
+    const [inscritos, setInscritos] = useState(new Set());
+    const [q, setQ] = useState('');
     const [loading, setLoading] = useState(true);
     const [busyId, setBusyId] = useState(null);
     const [msg, setMsg] = useState({ type: 'error', text: '' });
@@ -16,54 +16,39 @@ export default function Eventos() {
     const cargar = useCallback(async () => {
         setLoading(true);
         try {
-            // TODO: Reemplazar con llamada real a GET /api/eventos cuando la API esté lista
-            await new Promise((res) => setTimeout(res, 300));
+            const [data, cupos, mis] = await Promise.all([
+                apiFetch('/eventos'),
+                apiFetch('/eventos/cupos'),
+                apiFetch('/eventos/mis-inscripciones'),
+            ]);
+            const lista = Array.isArray(data) ? data : data.eventos || [];
 
-            const filtrados = MOCK_EVENTOS.filter((ev) => {
-                const coincideTexto =
-                    !filtros.q ||
-                    ev.titulo.toLowerCase().includes(filtros.q.toLowerCase()) ||
-                    ev.descripcion.toLowerCase().includes(filtros.q.toLowerCase());
-                const coincideCarrera =
-                    !filtros.carrera ||
-                    ev.carrera.toLowerCase().includes(filtros.carrera.toLowerCase());
-                return coincideTexto && coincideCarrera;
-            });
-
-            setEventos(filtrados);
+            setEventos(
+                lista.map((ev) => ({
+                    ...ev,
+                    carrera: ev.carrera || 'General',
+                    cuposDisponibles: cupos[ev.id] ?? ev.cupo,
+                }))
+            );
+            setInscritos(new Set(mis.eventoIds));
         } catch (err) {
-            setMsg({ type: 'error', text: 'Error al conectar con el servidor de eventos.' });
+            setMsg({ type: 'error', text: err.message || 'Error al conectar con el servidor.' });
         } finally {
             setLoading(false);
         }
-    }, [filtros]);
+    }, []);
 
     useEffect(() => {
-        const t = setTimeout(cargar, 300);
-        return () => clearTimeout(t);
+        cargar();
     }, [cargar]);
 
     const accion = async (evento, inscribir) => {
         setBusyId(evento.id);
         setMsg({ type: 'error', text: '' });
         try {
-            // TODO: Reemplazar con POST o DELETE /api/eventos/:id/inscribir
-            await new Promise((res) => setTimeout(res, 300));
-
-            setInscritos((prev) => {
-                const nuevo = new Set(prev);
-                if (inscribir) nuevo.add(evento.id);
-                else nuevo.delete(evento.id);
-                return nuevo;
+            await apiFetch(`/eventos/${evento.id}/inscripcion`, {
+                method: inscribir ? 'POST' : 'DELETE',
             });
-
-            setEventos((prev) =>
-                prev.map((ev) =>
-                    ev.id === evento.id
-                        ? { ...ev, cuposDisponibles: ev.cuposDisponibles + (inscribir ? -1 : 1) }
-                        : ev
-                )
-            );
 
             setMsg({
                 type: 'success',
@@ -72,9 +57,20 @@ export default function Eventos() {
                     : 'Inscripción cancelada, el cupo fue liberado.',
             });
         } catch (err) {
-            setMsg({ type: 'error', text: 'No se pudo procesar tu solicitud. Intenta nuevamente.' });
+            setMsg({ type: 'error', text: err.message });
         } finally {
             setBusyId(null);
+            // Siempre se vuelve a pedir el estado real al servidor
+            const [cupos, mis] = await Promise.all([
+                apiFetch('/eventos/cupos').catch(() => null),
+                apiFetch('/eventos/mis-inscripciones').catch(() => null),
+            ]);
+            if (cupos) {
+                setEventos((prev) =>
+                    prev.map((ev) => ({ ...ev, cuposDisponibles: cupos[ev.id] ?? ev.cuposDisponibles }))
+                );
+            }
+            if (mis) setInscritos(new Set(mis.eventoIds));
         }
     };
 
@@ -97,10 +93,10 @@ export default function Eventos() {
                 ) : (
                     <button
                         className="btn"
-                        disabled={ev.cuposDisponibles === 0 || busyId === ev.id}
+                        disabled={ev.cuposDisponibles <= 0 || busyId === ev.id}
                         onClick={() => accion(ev, true)}
                     >
-                        {ev.cuposDisponibles === 0
+                        {ev.cuposDisponibles <= 0
                             ? 'Cupo lleno'
                             : busyId === ev.id
                                 ? 'Inscribiendo...'
@@ -111,6 +107,15 @@ export default function Eventos() {
         );
     };
 
+    const visibles = eventos.filter((ev) => {
+        const t = q.toLowerCase();
+        return (
+            !t ||
+            (ev.titulo || '').toLowerCase().includes(t) ||
+            (ev.descripcion || '').toLowerCase().includes(t)
+        );
+    });
+
     return (
         <>
             <h1>Eventos Universitarios</h1>
@@ -119,13 +124,8 @@ export default function Eventos() {
             <div className="filters">
                 <input
                     placeholder="Buscar por título o descripción…"
-                    value={filtros.q}
-                    onChange={(e) => setFiltros({ ...filtros, q: e.target.value })}
-                />
-                <input
-                    placeholder="Filtrar por carrera…"
-                    value={filtros.carrera}
-                    onChange={(e) => setFiltros({ ...filtros, carrera: e.target.value })}
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
                 />
             </div>
 
@@ -135,11 +135,11 @@ export default function Eventos() {
 
             {loading ? (
                 <Spinner />
-            ) : eventos.length === 0 ? (
-                <p className="empty">No hay eventos próximos que coincidan con tu búsqueda.</p>
+            ) : visibles.length === 0 ? (
+                <p className="empty">No hay eventos que coincidan con tu búsqueda.</p>
             ) : (
                 <div className="grid">
-                    {eventos.map((ev) => (
+                    {visibles.map((ev) => (
                         <EventoCard key={ev.id} evento={ev}>
                             {renderAcciones(ev)}
                         </EventoCard>

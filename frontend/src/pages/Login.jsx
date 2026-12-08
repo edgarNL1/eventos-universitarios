@@ -1,4 +1,3 @@
-
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -77,7 +76,6 @@ const estilosLogin = {
 export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [rolDemo, setRolDemo] = useState('estudiante');
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(false);
 
@@ -97,21 +95,18 @@ export default function Login() {
     try {
       const data = await apiFetch('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ correo: email, password }),
       });
 
-      const tokenRecibido = data.token;
-      const rolRecibido = data.rol || data.user?.rol || 'estudiante';
-
-      login(tokenRecibido, rolRecibido);
+      const rolRecibido = data.rol || data.usuario?.rol;
+      login(data.token, rolRecibido);
       navigate(rolRecibido === 'organizador' ? '/admin' : '/eventos');
     } catch (err) {
-      if (err.message.includes('Failed to fetch')) {
-        login('token-ejemplo-123', rolDemo);
-        navigate(rolDemo === 'organizador' ? '/admin' : '/eventos');
-      } else {
-        setError(err.message);
-      }
+      setError(
+        err.message.includes('Failed to fetch')
+          ? 'No se pudo conectar con el servidor.'
+          : err.message
+      );
     } finally {
       setCargando(false);
     }
@@ -144,18 +139,6 @@ export default function Login() {
               placeholder="••••••••"
               style={estilosLogin.input}
             />
-          </div>
-
-          <div style={estilosLogin.field}>
-            <label style={estilosLogin.label}>Rol (prueba local sin backend)</label>
-            <select
-              value={rolDemo}
-              onChange={(e) => setRolDemo(e.target.value)}
-              style={estilosLogin.input}
-            >
-              <option value="estudiante">Estudiante</option>
-              <option value="organizador">Organizador</option>
-            </select>
           </div>
 
           {error && <div style={estilosLogin.error}>{error}</div>}

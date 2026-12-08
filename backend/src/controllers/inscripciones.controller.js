@@ -1,4 +1,3 @@
-
 const eventosDB = require('../data/eventos');
 const inscripcionesDB = require('../data/inscripciones');
 
@@ -17,9 +16,7 @@ exports.inscribir = (req, res) => {
     }
 
     // 2. Comprobar que el evento existe
-    const evento = eventosDB.eventos.find(
-        e => e.id === eventoId
-    );
+    const evento = eventosDB.eventos.find(e => e.id === eventoId);
 
     if (!evento) {
         return res.status(404).json({
@@ -30,7 +27,7 @@ exports.inscribir = (req, res) => {
     // 3. Comprobar que el usuario no esté inscrito
     const yaInscrito = inscripcionesDB.inscripciones.some(
         i => i.eventoId === eventoId &&
-             String(i.usuarioId) === usuarioId
+            String(i.usuarioId) === usuarioId
     );
 
     if (yaInscrito) {
@@ -44,7 +41,7 @@ exports.inscribir = (req, res) => {
         i => i.eventoId === eventoId
     ).length;
 
-    // 5. Comprobar el cupo disponible
+    // 5. Comprobar el cupo
     if (totalInscritos >= evento.cupo) {
         return res.status(409).json({
             mensaje: 'El evento ya alcanzó su cupo máximo'
@@ -67,6 +64,7 @@ exports.inscribir = (req, res) => {
         inscripcion
     });
 };
+
 // Cancelar mi inscripción (libera el cupo)
 exports.cancelar = (req, res) => {
     const eventoId = Number(req.params.id);
@@ -138,4 +136,29 @@ exports.marcarAsistencia = (req, res) => {
     inscripcion.asistio = asistio;
 
     return res.json({ mensaje: 'Asistencia actualizada', inscripcion });
+};
+
+// Cupos disponibles de todos los eventos: { "1": 49, "2": 25 }
+exports.cupos = (req, res) => {
+    const resultado = {};
+
+    eventosDB.eventos.forEach(evento => {
+        const total = inscripcionesDB.inscripciones.filter(
+            i => i.eventoId === evento.id
+        ).length;
+        resultado[evento.id] = evento.cupo - total;
+    });
+
+    return res.json(resultado);
+};
+
+// Eventos en los que está inscrito el usuario autenticado
+exports.misInscripciones = (req, res) => {
+    const usuarioId = String(req.usuario.id);
+
+    const eventoIds = inscripcionesDB.inscripciones
+        .filter(i => String(i.usuarioId) === usuarioId)
+        .map(i => i.eventoId);
+
+    return res.json({ eventoIds });
 };

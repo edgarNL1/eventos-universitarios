@@ -9,6 +9,10 @@ const {
 
 const router = express.Router();
 
+// Consultas para el estudiante (van antes que las rutas con /:id)
+router.get('/cupos', verificarToken, controlador.cupos);
+router.get('/mis-inscripciones', verificarToken, controlador.misInscripciones);
+
 // Inscripción protegida: requiere iniciar sesión
 router.post(
     '/:id/inscripcion',

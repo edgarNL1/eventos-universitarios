@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import CupoBar from '../components/CupoBar';
 import Alert from '../components/Alert';
 import Spinner from '../components/Spinner';
-import { MOCK_EVENTOS } from '../data/mockEventos';
+import { apiFetch } from '../services/api';
 
 function formatFecha(fechaIso) {
     if (!fechaIso) return 'Fecha por confirmar';
@@ -11,6 +11,18 @@ function formatFecha(fechaIso) {
         dateStyle: 'full',
         timeStyle: 'short',
     });
+}
+
+function normalizarEvento(ev, cuposMap) {
+    const cupoMaximo = Number(ev.cupoMaximo ?? ev.cupo ?? 0);
+    const cuposDisponibles = Number(cuposMap[ev.id] ?? cuposMap[String(ev.id)] ?? cupoMaximo);
+    return {
+        ...ev,
+        fechaHora: ev.fechaHora || ev.fecha || null,
+        lugar: ev.lugar || ev.ubicacion || 'Por confirmar',
+        cupoMaximo,
+        cuposDisponibles,
+    };
 }
 
 export default function DetalleEvento() {
@@ -21,23 +33,49 @@ export default function DetalleEvento() {
     const [busy, setBusy] = useState(false);
     const [msg, setMsg] = useState({ type: 'error', text: '' });
 
-    useEffect(() => {
+    const cargarDetalle = useCallback(async () => {
         setLoading(true);
         setMsg({ type: 'error', text: '' });
+        try {
+            const dataEvento = await apiFetch(`/eventos/${id}`);
+            const evRaw = dataEvento.evento || dataEvento.data || dataEvento;
 
-        // TODO: Reemplazar con GET /api/eventos/:id cuando la API esté lista
-        const timer = setTimeout(() => {
-            const encontrado = MOCK_EVENTOS.find((e) => String(e.id) === String(id));
-            if (encontrado) {
-                setEvento({ ...encontrado });
-            } else {
-                setMsg({ type: 'error', text: 'El evento solicitado no existe o fue eliminado.' });
+            let cuposMap = {};
+            try {
+                const dataCupos = await apiFetch('/eventos/cupos');
+                cuposMap = dataCupos.cupos || dataCupos || {};
+            } catch {
+                cuposMap = {};
             }
-            setLoading(false);
-        }, 300);
 
-        return () => clearTimeout(timer);
+            let estaInscrito = false;
+            try {
+                const dataInsc = await apiFetch('/eventos/mis-inscripciones');
+                const lista = Array.isArray(dataInsc)
+                    ? dataInsc
+                    : dataInsc.inscripciones || dataInsc.data || [];
+                estaInscrito = lista.some(
+                    (item) =>
+                        String(item.eventoId ?? item.evento?.id ?? item.id) === String(id) &&
+                        String(item.estado || 'INSCRITO').toUpperCase() !== 'CANCELADO'
+                );
+            } catch {
+                estaInscrito = false;
+            }
+
+            setEvento(normalizarEvento(evRaw, cuposMap));
+            setInscrito(estaInscrito);
+        } catch (err) {
+            setEvento(null);
+            setMsg({ type: 'error', text: err.message || 'El evento solicitado no existe o fue eliminado.' });
+        } finally {
+            setLoading(false);
+        }
     }, [id]);
+
+    useEffect(() => {
+        cargarDetalle();
+    }, [cargarDetalle]);
 
     const handleInscribirme = async () => {
         if (!evento || evento.cuposDisponibles <= 0 || inscrito) return;
@@ -45,17 +83,45 @@ export default function DetalleEvento() {
         setMsg({ type: 'error', text: '' });
 
         try {
-            // TODO: Reemplazar con POST /api/eventos/:id/inscribir
-            await new Promise((res) => setTimeout(res, 350));
-
+            const res = await apiFetch(`/eventos/${id}/inscripcion`, {
+                method: 'POST',
+            });
+            setInscrito(true);
             setEvento((prev) => ({
                 ...prev,
-                cuposDisponibles: prev.cuposDisponibles - 1,
+                cuposDisponibles: Math.max(0, Number(prev.cuposDisponibles) - 1),
             }));
-            setInscrito(true);
-            setMsg({ type: 'success', text: `¡Te inscribiste correctamente en "${evento.titulo}"!` });
+            setMsg({
+                type: 'success',
+                text: res.mensaje || `¡Te inscribiste correctamente en "${evento.titulo}"!`,
+            });
         } catch (err) {
-            setMsg({ type: 'error', text: 'Fallo al conectar con la API. Intenta nuevamente.' });
+            setMsg({ type: 'error', text: err.message || 'No se pudo completar la inscripción.' });
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleCancelar = async () => {
+        if (!evento || !inscrito) return;
+        setBusy(true);
+        setMsg({ type: 'error', text: '' });
+
+        try {
+            const res = await apiFetch(`/eventos/${id}/inscripcion`, {
+                method: 'DELETE',
+            });
+            setInscrito(false);
+            setEvento((prev) => ({
+                ...prev,
+                cuposDisponibles: Math.min(Number(prev.cupoMaximo), Number(prev.cuposDisponibles) + 1),
+            }));
+            setMsg({
+                type: 'success',
+                text: res.mensaje || 'Inscripción cancelada, el cupo fue liberado.',
+            });
+        } catch (err) {
+            setMsg({ type: 'error', text: err.message || 'No se pudo cancelar la inscripción.' });
         } finally {
             setBusy(false);
         }
@@ -72,7 +138,7 @@ export default function DetalleEvento() {
         );
     }
 
-    const sinCupo = evento.cuposDisponibles <= 0;
+    const sinCupo = Number(evento.cuposDisponibles) <= 0;
 
     return (
         <>
@@ -92,12 +158,16 @@ export default function DetalleEvento() {
                 <ul className="meta">
                     <li>📅 <strong>Fecha y hora:</strong> {formatFecha(evento.fechaHora)}</li>
                     <li>📍 <strong>Lugar:</strong> {evento.lugar}</li>
-                    {evento.organizador && <li>🎓 <strong>Organiza:</strong> {evento.organizador.nombre}</li>}
+                    {evento.organizador && (
+                        <li>
+                            🎓 <strong>Organiza:</strong>{' '}
+                            {typeof evento.organizador === 'string' ? evento.organizador : evento.organizador.nombre}
+                        </li>
+                    )}
                 </ul>
 
                 <CupoBar cupoMaximo={evento.cupoMaximo} cuposDisponibles={evento.cuposDisponibles} />
 
-                {/* Mensajes claros de estado */}
                 {inscrito && (
                     <p className="badge badge-ok" style={{ display: 'inline-block', marginTop: '0.75rem' }}>
                         Ya estás inscrito en este evento
@@ -110,19 +180,23 @@ export default function DetalleEvento() {
                 )}
 
                 <div className="card-actions" style={{ marginTop: '1rem' }}>
-                    <button
-                        className="btn"
-                        disabled={busy || sinCupo || inscrito}
-                        onClick={handleInscribirme}
-                    >
-                        {busy
-                            ? 'Procesando...'
-                            : inscrito
-                                ? 'Ya estás inscrito'
-                                : sinCupo
-                                    ? 'Evento lleno'
-                                    : 'Inscribirme'}
-                    </button>
+                    {inscrito ? (
+                        <button
+                            className="btn btn-danger"
+                            disabled={busy}
+                            onClick={handleCancelar}
+                        >
+                            {busy ? 'Cancelando...' : 'Cancelar inscripción'}
+                        </button>
+                    ) : (
+                        <button
+                            className="btn"
+                            disabled={busy || sinCupo}
+                            onClick={handleInscribirme}
+                        >
+                            {busy ? 'Procesando...' : sinCupo ? 'Evento lleno' : 'Inscribirme'}
+                        </button>
+                    )}
                 </div>
             </article>
         </>

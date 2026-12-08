@@ -5,6 +5,7 @@ import Login from './pages/Login';
 import Eventos from './pages/Eventos';
 import DetalleEvento from './pages/DetalleEvento';
 import MisInscripciones from './pages/MisInscripciones';
+import Admin from './pages/Admin';
 
 const estilos = {
   app: {
@@ -73,37 +74,7 @@ const estilos = {
     margin: '32px auto',
     padding: '0 20px',
   },
-  card: {
-    backgroundColor: '#ffffff',
-    borderRadius: '12px',
-    padding: '28px',
-    boxShadow: '0 4px 16px rgba(15, 23, 42, 0.06)',
-    border: '1px solid #e2e8f0',
-    textAlign: 'left',
-  },
-  title: {
-    margin: '0 0 8px 0',
-    fontSize: '1.5rem',
-    fontWeight: 700,
-    color: '#0f172a',
-  },
-  subtitle: {
-    margin: '0 0 20px 0',
-    color: '#64748b',
-    fontSize: '0.95rem',
-  },
 };
-
-function Admin() {
-  return (
-    <div style={estilos.card}>
-      <h2 style={estilos.title}>Panel de Organizador</h2>
-      <p style={estilos.subtitle}>
-        Gestión de eventos: creación y edición (título, descripción, fecha, lugar y cupo).
-      </p>
-    </div>
-  );
-}
 
 function Navbar() {
   const { isAuthenticated, rol, logout } = useAuth();
